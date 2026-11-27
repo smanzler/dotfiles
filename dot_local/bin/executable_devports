@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# devports — give each project a fixed block of local ports.
+#
+#   devports [key]      print the first port of the block for key; make a
+#                       new block when key has none
+#   devports list       show all blocks
+#   devports rm <key>   remove the block for key
+#
+# The key defaults to the main checkout of the current git repo, so all
+# worktrees of a repo get the same block. Give a worktree path as the key to
+# get a block for each worktree.
+#
+# A block is $DEVPORTS_SIZE ports (default 10), from $DEVPORTS_START (default
+# 4100). A new block skips ports that a process listens on. The project puts
+# its services at fixed offsets in the block.
+
+set -euo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/devports"
+REGISTRY="$STATE/registry.json"
+START="${DEVPORTS_START:-4100}"
+SIZE="${DEVPORTS_SIZE:-10}"
+# Stay below the macOS and Linux ephemeral ranges.
+LIMIT=32000
+
+die() { printf 'devports: %s\n' "$*" >&2; exit 1; }
+
+command -v jq >/dev/null || die "jq not found"
+mkdir -p "$STATE"
+[ -s "$REGISTRY" ] || echo '{}' > "$REGISTRY"
+
+default_key() {
+  local common
+  common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+    || die "not in a git repo; give a key"
+  # The common dir of every worktree is the .git dir of the main checkout.
+  (cd "$(dirname "$common")" && pwd -P)
+}
+
+port_busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+
+block_free() {
+  local p
+  for ((p = $1; p < $1 + SIZE; p++)); do
+    port_busy "$p" && return 1
+  done
+  return 0
+}
+
+# Two first runs at the same time must not get the same block.
+lock() {
+  local tries=0
+  until mkdir "$STATE/lock" 2>/dev/null; do
+    ((++tries > 50)) && die "cannot get $STATE/lock; remove it if no devports runs"
+    sleep 0.1
+  done
+  trap 'rmdir "$STATE/lock"' EXIT
+}
+
+get() {
+  local key="$1" base used
+  base=$(jq -r --arg k "$key" '.[$k] // empty' "$REGISTRY")
+  if [ -n "$base" ]; then echo "$base"; return; fi
+
+  lock
+  base=$(jq -r --arg k "$key" '.[$k] // empty' "$REGISTRY")
+  if [ -n "$base" ]; then echo "$base"; return; fi
+
+  used=" $(jq -r '[.[]] | join(" ")' "$REGISTRY") "
+  for ((base = START; base + SIZE <= LIMIT; base += SIZE)); do
+    [[ "$used" == *" $base "* ]] && continue
+    block_free "$base" || continue
+    jq --arg k "$key" --argjson b "$base" '.[$k] = $b' "$REGISTRY" > "$REGISTRY.tmp"
+    mv "$REGISTRY.tmp" "$REGISTRY"
+    echo "$base"
+    return
+  done
+  die "no free block below $LIMIT"
+}
+
+case "${1:-}" in
+  list) jq -r 'to_entries | sort_by(.value)[] | "\(.value)\t\(.key)"' "$REGISTRY" ;;
+  rm)
+    [ -n "${2:-}" ] || die "usage: devports rm <key>"
+    lock
+    jq --arg k "$2" 'del(.[$k])' "$REGISTRY" > "$REGISTRY.tmp"
+    mv "$REGISTRY.tmp" "$REGISTRY"
+    ;;
+  -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  "") key=$(default_key) || exit 1; get "$key" ;;
+  *) get "$1" ;;
+esac
