@@ -37,6 +37,8 @@ project() {
 
 notify() {
   local input cwd message subtitle self
+  # The desktop app shows its own notifications.
+  [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ] && return
   input=$(cat)
   cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
   [ -z "$cwd" ] && cwd=$PWD
