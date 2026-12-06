@@ -23,6 +23,7 @@
     ]
   },
   "agentPushNotifEnabled": true,
+  "inputNeededNotifEnabled": true,
   "editorMode": "vim",
   "vimInsertModeRemaps": {
     "jk": "<Esc>"
