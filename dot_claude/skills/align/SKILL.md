@@ -43,4 +43,4 @@ What the user wants, and what exists in the code today.
 
 Mark a decision loose when it was made with limited information. The reasons matter more than the decisions: whoever builds from the doc judges against the why.
 
-When the user is ready to plan the build, tell them to run /tickets with the path to the notes doc.
+When the user is ready to plan the build, tell them to run /sequence with the path to the notes doc.

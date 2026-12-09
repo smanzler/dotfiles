@@ -1,9 +1,9 @@
 ---
-name: tickets
+name: sequence
 description: Use after /align to turn the handoff note into a parent issue plus thin vertical-slice child tickets, talking through slicing and order with the user first.
 ---
 
-# Tickets
+# Sequence
 
 Goal: carve already-aligned work into tickets that each fit one build session. This is slicing, not deciding. Every real decision is already in the handoff note.
 
